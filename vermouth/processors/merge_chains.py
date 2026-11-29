@@ -18,10 +18,30 @@
 Merge molecules by chain.
 """
 
+import copy
+
 from ..molecule import Molecule
 from ..processors.processor import Processor
 from ..log_helpers import StyleAdapter, get_logger
 LOGGER = StyleAdapter(get_logger(__name__))
+
+
+def _merge_meta(target, source):
+    """Merge molecule meta attributes from ``source`` into ``target``."""
+    for key, value in source.items():
+        if key not in target:
+            target[key] = copy.deepcopy(value)
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            _merge_meta(target[key], value)
+        elif target[key] != value:
+            LOGGER.warning(
+                'Conflicting meta attribute {!r} when merging chains ({!r} vs {!r}); '
+                'keeping {!r}.',
+                key,
+                target[key],
+                value,
+                target[key],
+            )
 
 
 def merge_chains(system, chains, all_chains):
@@ -34,7 +54,9 @@ def merge_chains(system, chains, all_chains):
     If a molecule comprises multiple chains, then it is merged only if all the
     chains it comprises are part of the selection.
 
-    The meta variable are not conserved in the process.
+    Molecule ``meta`` attributes are merged into the resulting molecule. Dict
+    values are merged recursively; when two merged molecules define conflicting
+    values for the same key, the first value is kept and a warning is logged.
 
     The input system is modified in-place.
 
@@ -71,6 +93,7 @@ def merge_chains(system, chains, all_chains):
                 merged.nrexcl = molecule.nrexcl
                 new_molecules.append(merged)
             merged.merge_molecule(molecule)
+            _merge_meta(merged.meta, molecule.meta)
             has_merged = True
         else:
             new_molecules.append(molecule)
