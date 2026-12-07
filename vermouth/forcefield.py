@@ -103,8 +103,7 @@ class ForceField:
         The provided directory must contain a subdirectory with the same name
         as the force field.
         """
-        if self.directory is None:
-            directory = pathlib.Path(directory)
+        directory = pathlib.Path(directory)
         if self.directory is None:
             self.directory = directory
         source_files = iter_force_field_files(directory)
