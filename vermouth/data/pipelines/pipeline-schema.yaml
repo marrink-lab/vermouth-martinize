@@ -67,8 +67,6 @@ definitions:
     properties:
       $include:
         $ref: "#/definitions/include"
-      processor:
-        type: ["string", "null"]
       cli:
         $ref: "#/definitions/cli"
       condition:
@@ -124,6 +122,8 @@ definitions:
     properties:
       $include:
         $ref: "#/definitions/include"
+      processor:
+        type: [ "string", "null" ]
       args:
         type: object
         properties:
