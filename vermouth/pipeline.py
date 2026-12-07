@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from copy import deepcopy
 from collections import OrderedDict
 from collections.abc import Collection, Mapping, MutableMapping, MutableSequence
@@ -888,10 +888,17 @@ def _parse_include_reference(reference, including_path, pipeline_dirs):
     follows the first colon and uses dot-separated mapping keys with optional
     ``[index]`` or ``[ordered-map-key]`` selectors.
     """
-    if len(reference) >= 2 and reference[1] == ":" and reference[0].isalpha():
-        filename, separator, fragment_path = reference, "", ""
+    win_reference = PureWindowsPath(reference)
+    if win_reference.drive:
+        # This is an absolute windows path! This means we may have more colons to deal with.
+        split_threshold = 2
     else:
-        filename, separator, fragment_path = reference.partition(":")
+        split_threshold = 1
+    if reference.count(':') == split_threshold:
+        filename, fragment_path = reference.rsplit(':', 1)
+    else:
+        filename, fragment_path = reference, None
+
     include_path = Path(filename)
     relative_path = Path(including_path).parent / include_path
     if not include_path.is_absolute() and relative_path.exists():
@@ -902,7 +909,7 @@ def _parse_include_reference(reference, including_path, pipeline_dirs):
             [Path(including_path).parent, *pipeline_dirs],
         )
 
-    return resolved_path, fragment_path if separator else None
+    return resolved_path, fragment_path
 
 
 def select_include_fragment(config, fragment_path):
