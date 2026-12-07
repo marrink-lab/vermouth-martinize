@@ -180,14 +180,15 @@ def build_mini_parser():
 
 
 def build_pipeline_document(
-    from_pipeline,
-    to_pipeline,
+    from_ff,
+    to_ff,
     pipeline_dirs=(),
     additional_pipelines=(),
 ):
     """Build the Martinize2 document composed from source and target pipelines."""
-    from_name = from_pipeline.name if hasattr(from_pipeline, "name") else from_pipeline
-    to_name = to_pipeline.name if hasattr(to_pipeline, "name") else to_pipeline
+    from_name = from_ff.directory or from_ff.name
+    to_name = to_ff.directory or to_ff.name
+    # FIXME: pipeline.yaml and martinize2.steps.from/to are hardcoded.
 
     document = {
         "$schema": "./pipeline-schema.yaml",
@@ -198,7 +199,7 @@ def build_pipeline_document(
                     {
                         "$include": [
                             {
-                                "path": f"{from_name}:martinize2.steps.from",
+                                "path": f"{from_name}/pipeline.yaml:martinize2.steps.from",
                                 "rename_variables": {"ff": "source_ff"},
                             },
                         ],
@@ -207,7 +208,7 @@ def build_pipeline_document(
                 (
                     "to",
                     {
-                        "$include": [f"{to_name}:martinize2.steps.to"],
+                        "$include": [f"{to_name}/pipeline.yaml:martinize2.steps.to"],
                     },
                 ),
             ]),
