@@ -249,12 +249,11 @@ def validate_cli_options(
 
         for arg_name, value in pipeline_conf.get('args', {}).items():
             if arg_name == SOURCE_KEY: continue
-            if not isinstance(value, Mapping):
-                continue
-            if 'cli' in value:
+            # List cast is needed in case value is a string
+            if 'cli' in list(value):
                 cli_references.add(value['cli'])
 
-            if 'variable' in value:
+            if 'variable' in list(value):
                 variable_references.add(value['variable'])
 
         if missing := (cli_references - local_cli_options):
