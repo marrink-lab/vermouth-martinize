@@ -969,9 +969,6 @@ def select_include_fragment(config, fragment_path):
 _COMPOSED_CACHE = {}
 
 
-_COMPOSED_CACHE = {}
-
-
 def compose_pipeline_file(path, pipeline_dirs=(), inclusion_chain=()):
     """Load and compose a pipeline file, expanding includes depth-first."""
     resolved_path = find_pipeline_yaml(path, pipeline_dirs).resolve()
@@ -985,15 +982,15 @@ def compose_pipeline_file(path, pipeline_dirs=(), inclusion_chain=()):
     if cache_key in _COMPOSED_CACHE:
         return deepcopy(_COMPOSED_CACHE[cache_key])
 
-    config = deepcopy(load_yaml_file(resolved_path))
+    config = load_yaml_file(resolved_path)
     composed = compose_pipeline_config(
         config,
         resolved_path,
         pipeline_dirs,
         inclusion_chain,
     )
-    _COMPOSED_CACHE[cache_key] = composed
-    return deepcopy(composed)
+    _COMPOSED_CACHE[cache_key] = deepcopy(composed)
+    return composed
 
 
 def compose_pipeline_config(config, path, pipeline_dirs=(), inclusion_chain=()):
