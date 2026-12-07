@@ -15,7 +15,7 @@
 # limitations under the License.
 
 """
-Provides a processor that stores and unstashes attributes 
+Provides a processor that stashes and unstashes attributes
 """
 
 from .processor import Processor
