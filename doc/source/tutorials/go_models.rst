@@ -18,28 +18,29 @@ The Gō model is described in the help::
    -go [GO]              Use Martini Go model. Accepts either an input file from the server, or just provide the flag to
                          calculate as part of Martinize. (default: None)
    -go-multimer          Keep the molecules separate and write one itp per unique molecule, distinguishing intra- and
-                         inter-molecular Go contacts. (default: False)
+                         inter-molecular Go contacts. Implies -go. (default: False)
    -go-ff GO_FF          Force field itp file (e.g. martini_v3.0.0.itp) from which the backbone nonbonded parameters are
                          read. Required with -go-multimer. (default: None)
-   -go-eps GO_EPS        The strength of the Go model structural bias in kJ/mol. (default: 9.414)
-   -go-eps-inter GO_EPS_INTER
+   -go-eps GO_EPS        The strength of the Go model structural bias in kJ/mol. With -go-multimer, only within
+                         molecules (see -go-eps-inter-homo and -go-eps-inter-hetero). (default: 9.414)
+   -go-eps-inter-homo GO_EPS_INTER_HOMO
                          The strength of the Go bias in kJ/mol between molecules with the same sequence. Only with
-                         -go-multimer; defaults to -go-eps. (default: None)
-   -go-eps-hetero GO_EPS_HETERO
+                         -go-multimer. (default: 15.0)
+   -go-eps-inter-hetero GO_EPS_INTER_HETERO
                          The strength of the Go bias in kJ/mol between molecules with different sequences. Only with
-                         -go-multimer; defaults to -go-eps-inter. (default: None)
-   -go-shell-width GO_SHELL_WIDTH
+                         -go-multimer. (default: 15.0)
+   -go-inter-tolerance GO_INTER_TOLERANCE
                          Tolerance in nm for pooling a Go contact between molecules. The pairs of molecules in which the
                          contact distance is within this tolerance of its shortest value are the reference pairs. The
                          contact is pooled over all pairs of molecules of the same two itps that are as far apart as a
                          reference pair, to within this tolerance. Distances between molecules are measured between the
                          centres of their backbone beads. Its sigma comes from the contact distances in these pairs.
-                         Only with -go-multimer; defaults to 0.05. (default: None)
+                         Only with -go-multimer. (default: 0.05)
    -go-pooling {union,intersection}
                          Within a molecule, use the Go contacts that are found in any (union) or in every (intersection)
                          copy of that molecule. Between molecules, use the Go contacts that are found in any or every
-                         pair of molecules over which they are pooled (see -go-shell-width). Only with -go-multimer;
-                         defaults to union. (default: None)
+                         pair of molecules over which they are pooled (see -go-inter-tolerance). Only with -go-multimer.
+                         (default: union)
    -go-low GO_LOW        Minimum distance (nm) below which contacts are removed. (default: 0.3)
    -go-up GO_UP          Maximum distance (nm) above which contacts are removed. (default: 1.1)
    -go-res-dist GO_RES_DIST
@@ -196,7 +197,7 @@ separate and martinize2 writes one itp per protein, which all its copies share, 
 molecules are kept. The model follows `Korshunova et al. <https://pubs.acs.org/doi/10.1021/acs.jctc.4c00677>`_. For
 example::
 
- martinize2 -f fibril.pdb -o topol.top -x cg_fibril.pdb -ff martini3001 -ss <secondary structure> -go -go-multimer -go-ff martini_v3.0.0.itp
+ martinize2 -f fibril.pdb -o topol.top -x cg_fibril.pdb -ff martini3001 -ss <secondary structure> -go-multimer -go-ff martini_v3.0.0.itp
 
 On top of the setup of the Gō model described above, this requires:
 
@@ -239,7 +240,7 @@ residues *i* and *j*:
      - cancels A between copies
    * - C
      - inter-molecular contact
-     - C\ :sub:`i` - C\ :sub:`j` with +ε\ :sub:`inter` (``-go-eps-inter`` or ``-go-eps-hetero``)
+     - C\ :sub:`i` - C\ :sub:`j` with +ε\ :sub:`inter` (``-go-eps-inter-homo`` or ``-go-eps-inter-hetero``)
      - C\ :sub:`i` - C\ :sub:`j` if *i* ≠ *j* and both molecules share an itp
      - Gō bond between molecules
    * - D
@@ -247,6 +248,10 @@ residues *i* and *j*:
      - D\ :sub:`i` - D\ :sub:`j` with minus the backbone-backbone interaction from ``-go-ff``
      - as for C
      - cancels the regular backbone interaction between molecules
+
+The strengths of the Gō bonds within molecules (``-go-eps``, default 9.414 kJ/mol) and between molecules
+(``-go-eps-inter-homo`` and ``-go-eps-inter-hetero``, default 15 kJ/mol) are set independently, so all three have to
+be given to change them.
 
 Site A is the usual Gō virtual site, with the atomname ``CA`` and the atomtype ``<moltype>_<resid>``. The sites B, C and
 D are only added where they are needed, with the atomtypes ``<moltype>_<resid>_B``, ``_C`` and ``_D`` and the atomnames
@@ -277,7 +282,7 @@ Compared with a Gō model in which all molecules are merged, the multimer Gō mo
     being mixed into one σ, the pairs of molecules over which a contact between residues *i* and *j* is pooled are
     chosen in two steps:
 
-    - first, the pairs of residues *i* and *j* whose distance is within ``-go-shell-width`` (default 0.05 nm) of the
+    - first, the pairs of residues *i* and *j* whose distance is within ``-go-inter-tolerance`` (default 0.05 nm) of the
       shortest one are found;
     - then, the contact is pooled over all pairs of molecules of the same itps that are as far apart as the molecules
       of one of these pairs of residues, to within the same width. The distance between two molecules is measured
@@ -301,8 +306,8 @@ Compared with a Gō model in which all molecules are merged, the multimer Gō mo
  4) An exclusion also removes the plain Coulomb term :math:`f q_i q_j/(\varepsilon_r r)`, which site D does not
     cancel. A contact between molecules that joins two charged backbone beads, such as two charged termini, therefore
     gets no Gō bond, and a warning is given for every such contact.
- 5) Intrinsically disordered regions given with ``-id-regions`` lose their Gō bonds (sites A, B and C) in all copies
-    that share an itp; site D is kept, as the backbone exclusion is kept in a merged Gō model.
+ 5) Intrinsically disordered regions given with ``-id-regions`` lose the interactions of all their sites (A, B, C and
+    D) in all copies that share an itp, and their backbone exclusions are removed, as in a merged Gō model.
 
 With ``-sep``, every molecule gets its own itp, so only the fourth point remains, apart from ``-dssp`` being run on the
 whole assembly. Chains merged with ``-merge`` form one molecule, so the contacts between them are intra-molecular. The

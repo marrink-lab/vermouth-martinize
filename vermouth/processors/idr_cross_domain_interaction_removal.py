@@ -74,10 +74,8 @@ class IDRCrossDomainInteractionRemoval(Processor):
                                                                   chain=chain,
                                                                   go_site=None,
                                                                   prefix=molecule.meta.get('moltype')))
-                    # the multimer Go model has sites B and C named after
-                    # site A; site D is kept, as it replaces the backbone
-                    # exclusion between molecules
-                    vs_go_nodes = [vs_go_node, f"{vs_go_node}_B", f"{vs_go_node}_C"]
+                    # the multimer Go model has sites B, C and D named after site A
+                    vs_go_nodes = [vs_go_node] + [f"{vs_go_node}_{site}" for site in 'BCD']
                     all_cross_pairs.append(np.where(np.isin(all_go_pairs, vs_go_nodes))[0]) #just need the first one
 
         # make sure we only have one entry in case a site has more than one interaction

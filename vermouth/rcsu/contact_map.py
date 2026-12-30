@@ -945,6 +945,7 @@ class GenerateContactMap(Processor):
     def run_system(self, system):
         molecules = system.molecules
         if self.assembly:
+            # MergeAllMolecules merges in-place, so a copy keeps the molecules apart
             molecules = MergeAllMolecules().run_system(system.copy()).molecules
         for molecule in molecules:
             contacts = self.run_molecule(molecule)

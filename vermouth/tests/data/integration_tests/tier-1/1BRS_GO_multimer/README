@@ -10,5 +10,5 @@
 # -ff martini 3001
 # internal go map calculation for multimers (-go-multimer): one itp per
 # protein, intra-molecular Go contacts and hetero-inter-molecular contacts
-# with their own strength (-go-eps-hetero)
+# with their own strength (-go-eps-inter-hetero)
 # martini_v3.0.0_backbone.itp: backbone nonbond_params from martini_v3.0.0.itp

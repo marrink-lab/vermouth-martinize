@@ -7,4 +7,4 @@ martinize2
 -go
 -go-multimer
 -go-ff ../martini_v3.0.0_backbone.itp
--go-eps-hetero 5.0
+-go-eps-inter-hetero 5.0

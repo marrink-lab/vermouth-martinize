@@ -51,7 +51,7 @@ from vermouth.map_input import (
 )
 from vermouth.rcsu.contact_map import GenerateContactMap, read_go_map
 from vermouth.rcsu.go_pipeline import GoPipeline
-from vermouth.rcsu.go_multimer import ComputeMultimerGoBias, check_complete_chains, read_nonbond_params
+from vermouth.rcsu.go_multimer import ComputeMultimerGoBias, check_complete_chains
 from vermouth.gmx.topology import remove_duplicate_parameters, write_gmx_topology
 
 LOGGER = TypeAdapter(logging.getLogger("vermouth"))
@@ -581,7 +581,7 @@ def entry():
         action="store_true",
         default=False,
         help=("Keep the molecules separate and write one itp per unique molecule, "
-              "distinguishing intra- and inter-molecular Go contacts."),
+              "distinguishing intra- and inter-molecular Go contacts. Implies -go."),
     )
     go_group.add_argument(
         "-go-ff",
@@ -596,46 +596,46 @@ def entry():
         dest="go_eps",
         type=float,
         default=9.414,
-        help=("The strength of the Go model structural bias in kJ/mol."),
+        help=("The strength of the Go model structural bias in kJ/mol. With -go-multimer, "
+              "only within molecules (see -go-eps-inter-homo and -go-eps-inter-hetero)."),
     )
     go_group.add_argument(
-        "-go-eps-inter",
-        dest="go_eps_inter",
+        "-go-eps-inter-homo",
+        dest="go_eps_inter_homo",
         type=float,
-        default=None,
+        default=15.0,
         help=("The strength of the Go bias in kJ/mol between molecules with the same "
-              "sequence. Only with -go-multimer; defaults to -go-eps."),
+              "sequence. Only with -go-multimer."),
     )
     go_group.add_argument(
-        "-go-eps-hetero",
-        dest="go_eps_hetero",
+        "-go-eps-inter-hetero",
+        dest="go_eps_inter_hetero",
         type=float,
-        default=None,
+        default=15.0,
         help=("The strength of the Go bias in kJ/mol between molecules with different "
-              "sequences. Only with -go-multimer; defaults to -go-eps-inter."),
+              "sequences. Only with -go-multimer."),
     )
     go_group.add_argument(
-        "-go-shell-width",
-        dest="go_shell_width",
+        "-go-inter-tolerance",
+        dest="go_inter_tolerance",
         type=float,
-        default=None,
+        default=0.05,
         help=("Tolerance in nm for pooling a Go contact between molecules. The pairs of molecules "
               "in which the contact distance is within this tolerance of its shortest value are the "
               "reference pairs. The contact is pooled over all pairs of molecules of the same two "
               "itps that are as far apart as a reference pair, to within this tolerance. Distances "
               "between molecules are measured between the centres of their backbone beads. Its "
-              "sigma comes from the contact distances in these pairs. Only with -go-multimer; "
-              "defaults to 0.05."),
+              "sigma comes from the contact distances in these pairs. Only with -go-multimer."),
     )
     go_group.add_argument(
         "-go-pooling",
         dest="go_pooling",
         choices=("union", "intersection"),
-        default=None,
+        default="union",
         help=("Within a molecule, use the Go contacts that are found in any (union) or in every "
               "(intersection) copy of that molecule. Between molecules, use the Go contacts that "
               "are found in any or every pair of molecules over which they are pooled (see "
-              "-go-shell-width). Only with -go-multimer; defaults to union."),
+              "-go-inter-tolerance). Only with -go-multimer."),
     )
     go_group.add_argument(
         "-go-low",
@@ -933,6 +933,8 @@ def entry():
         print(", ".join(sorted(known_force_fields[args.to_ff].modifications)))
         parser.exit()
 
+    if args.go_multimer and not args.go:
+        args.go = True
     if args.elastic and args.go:
         parser.error(
             "A rubber band elastic network and GoMartini are not "
@@ -940,23 +942,10 @@ def entry():
             "be used together."
         )
 
-    if args.go_multimer and not args.go:
-        parser.error("The -go-multimer flag requires the -go flag.")
     if args.go_multimer and not args.go_ff:
         parser.error("The -go-multimer flag requires the -go-ff flag.")
-    for flag, value in (("-go-ff", args.go_ff), ("-go-eps-inter", args.go_eps_inter),
-                        ("-go-eps-hetero", args.go_eps_hetero), ("-go-shell-width", args.go_shell_width),
-                        ("-go-pooling", args.go_pooling)):
-        if value is not None and not args.go_multimer:
-            parser.error(f"The {flag} flag requires the -go-multimer flag.")
     if args.go_ff is not None and not args.go_ff.is_file():
         parser.error(f'"{args.go_ff}" given to the -go-ff flag is not a file.')
-    if args.go_eps_inter is None:
-        args.go_eps_inter = args.go_eps
-    if args.go_eps_hetero is None:
-        args.go_eps_hetero = args.go_eps_inter
-    if args.go_shell_width is None:
-        args.go_shell_width = 0.05
 
     if args.to_ff.startswith("elnedyn"):
         # FIXME: This type of thing should be added to the FF itself.
@@ -1186,12 +1175,12 @@ def entry():
         ComputeMultimerGoBias(cutoff_short=args.go_low,
                               cutoff_long=args.go_up,
                               go_eps=args.go_eps,
-                              go_eps_inter=args.go_eps_inter,
-                              go_eps_hetero=args.go_eps_hetero,
+                              go_eps_inter_homo=args.go_eps_inter_homo,
+                              go_eps_inter_hetero=args.go_eps_inter_hetero,
                               res_dist=args.go_res_dist,
-                              nonbond_params=read_nonbond_params(args.go_ff),
+                              go_ff=args.go_ff,
                               go_anchor_bead=args.go_backbone,
-                              shell_width=args.go_shell_width,
+                              inter_tolerance=args.go_inter_tolerance,
                               intersection=args.go_pooling == "intersection",
                               ).run_system(system)
 

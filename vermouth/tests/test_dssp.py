@@ -563,16 +563,19 @@ def test_unify_copy_secondary_structure_not_copies():
     AnnotateDSSP(executable=lambda proteins: list('HHHHH' 'CHHHH' 'CCCCC'),
                  assembly=True).run_system(system)
     dssp.AnnotateMartiniSecondaryStructures().run_system(system)
-    # the first residue is disordered, as annotated by AnnotateIDRs, and
-    # chain C is modified differently
+    # residue 1 of every chain is disordered, as annotated by AnnotateIDRs
     for molecule in system.molecules:
         for node in next(molecule.iter_residues()):
             molecule.nodes[node]['cgidr'] = True
             molecule.nodes[node]['cgsecstruct'] = 'C'
+    # a charge makes chain C a different molecule, so only A and B vote;
+    # with C in the vote, all chains would get CHHHH
     system.molecules[2].nodes[next(iter(system.molecules[2].nodes))]['charge'] = 1
 
     dssp.unify_copy_secondary_structure(system)
 
+    # the tie of residue 1 goes to chain A, so it becomes H in chain B, but
+    # as a disordered residue it stays coil in the Martini secondary structure
     assert secondary_structure(system) == list('HHHHH' 'HHHHH' 'CCCCC')
     assert secondary_structure(system, 'cgsecstruct')[5] == 'C'
 

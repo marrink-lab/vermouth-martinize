@@ -23,6 +23,7 @@ from vermouth.processors import IDRCrossDomainInteractionRemoval
 from vermouth.rcsu.go_utils import get_go_type_from_attributes
 from vermouth.rcsu.go_vs_includes import VirtualSiteCreator
 from vermouth.rcsu.go_multimer import ComputeMultimerGoBias, check_complete_chains, read_nonbond_params
+from vermouth.tests.datafiles import GO_FF
 
 NONBOND_PARAMS = {frozenset(['P2']): (0.47, 4.06),
                   frozenset(['P2', 'Q5']): (0.47, 5.0)}
@@ -55,8 +56,8 @@ def run_go(molecules, go_map, **kwargs):
     system.go_params['go_map'] = [go_map]
     VirtualSiteCreator().run_system(system)
     ComputeMultimerGoBias(cutoff_short=0.3, cutoff_long=1.1, go_eps=9.0,
-                          go_eps_inter=8.0, go_eps_hetero=7.0, res_dist=2,
-                          nonbond_params=NONBOND_PARAMS, **kwargs).run_system(system)
+                          go_eps_inter_homo=8.0, go_eps_inter_hetero=7.0, res_dist=2,
+                          go_ff=GO_FF, **kwargs).run_system(system)
     return system
 
 
@@ -93,7 +94,7 @@ def test_go_multimer(caplog):
                 ('mol_0_2_C', 'mol_0_2_C'): (0.5 / factor, 8.0),
                 ('mol_0_2_D', 'mol_0_2_D'): (0.47, -4.06),
                 ('mol_0_4_C', 'mol_1_1_C'): (0.5 / factor, 7.0),
-                ('mol_0_4_D', 'mol_1_1_D'): (0.47, -5.0)}
+                ('mol_0_4_D', 'mol_1_1_D'): (0.47, -5.408)}
     found = {param.atoms: (param.sigma, param.epsilon)
              for param in system.gmx_topology_params['nonbond_params']}
     assert len(system.gmx_topology_params['nonbond_params']) == len(expected)
@@ -175,16 +176,16 @@ def test_go_multimer_missing_nonbond_params():
     """
     Site D needs the backbone parameters from the force field.
     """
-    molecules = [make_molecule('AG', 'A', 'mol_0', 0.0, bb_type='P5'),
-                 make_molecule('AG', 'B', 'mol_0', 0.5, bb_type='P5')]
+    molecules = [make_molecule('AG', 'A', 'mol_0', 0.0, bb_type='C1'),
+                 make_molecule('AG', 'B', 'mol_0', 0.5, bb_type='C1')]
     with pytest.raises(KeyError):
         run_go(molecules, symmetric((1, 'A', 1, 'B')))
 
 
 def test_go_multimer_idr():
     """
-    Site A is still found by its attributes, and an IDR residue loses its
-    Go bonds (sites A, B and C) but keeps site D.
+    Site A is still found by its attributes, and an IDR residue loses the
+    interactions of all its sites (A, B, C and D).
     """
     copy_a = make_molecule('AGVL', 'A', 'mol_0', 0.0)
     copy_b = make_molecule('AGVL', 'B', 'mol_0', 0.5)
@@ -198,7 +199,7 @@ def test_go_multimer_idr():
     IDRCrossDomainInteractionRemoval(go=True, elastic=False, id_regions=['A-1:1']).run_system(system)
 
     assert {param.atoms for param in system.gmx_topology_params['nonbond_params']} == {
-        ('mol_0_1_D', 'mol_0_3_D'), ('mol_0_2_C', 'mol_0_3_C'), ('mol_0_2_D', 'mol_0_3_D')}
+        ('mol_0_2_C', 'mol_0_3_C'), ('mol_0_2_D', 'mol_0_3_D')}
 
 
 def test_go_multimer_warnings(caplog):
@@ -284,8 +285,8 @@ def test_select_inter_contacts(caplog, intersection):
     for molecule in copies:
         system.add_molecule(molecule)
     processor = ComputeMultimerGoBias(cutoff_short=0.3, cutoff_long=1.1, go_eps=9.0,
-                                      go_eps_inter=8.0, go_eps_hetero=7.0, res_dist=2,
-                                      nonbond_params=NONBOND_PARAMS, intersection=intersection)
+                                      go_eps_inter_homo=8.0, go_eps_inter_hetero=7.0, res_dist=2,
+                                      go_ff=GO_FF, intersection=intersection)
     processor.system = system
     processor.backbone_atoms = {('mol_0', resid): atom for resid, atom in copies[0].nodes.items()}
     pairs = {'AB': (0, 1), 'CD': (2, 3), 'AC': (0, 2), 'BD': (1, 3), 'AD': (0, 3)}
@@ -364,3 +365,13 @@ def test_read_nonbond_params(tmp_path):
                     '#include "go_nbparams.itp"\n'
                     "#endif\n")
     assert read_nonbond_params(path) == NONBOND_PARAMS
+
+
+def test_go_multimer_negative_tolerance():
+    """
+    The tolerance for pooling inter contacts can't be negative.
+    """
+    with pytest.raises(ValueError):
+        ComputeMultimerGoBias(cutoff_short=0.3, cutoff_long=1.1, go_eps=9.0,
+                              go_eps_inter_homo=8.0, go_eps_inter_hetero=7.0, res_dist=2,
+                              go_ff=GO_FF, inter_tolerance=-0.01)

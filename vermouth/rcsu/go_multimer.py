@@ -59,6 +59,8 @@ def check_complete_chains(system):
                              "model requires complete chains with unique chain IDs.")
 
 
+# TODO: extend the itp reader (vermouth.gmx.itp_read) to read force field itp
+# files, such as their [ nonbond_params ], and deprecate this function.
 def read_nonbond_params(path):
     """
     Read the ``[ nonbond_params ]`` of a force field itp file, such as
@@ -105,8 +107,8 @@ class ComputeMultimerGoBias(Processor):
     - intra contact (i, j): A_i-A_j with +go_eps and B_i-B_j with -go_eps;
       B_i-B_j is excluded within the molecule, so B cancels A only between
       copies. BB_i-BB_j is excluded as in the regular Go model.
-    - inter contact (i, j): C_i-C_j with +go_eps_inter (same sequence) or
-      +go_eps_hetero, and D_i-D_j with minus the backbone-backbone
+    - inter contact (i, j): C_i-C_j with +go_eps_inter_homo (same sequence)
+      or +go_eps_inter_hetero, and D_i-D_j with minus the backbone-backbone
       interaction of the force field, which cancels the latter between
       molecules. Within a molecule C_i-C_j and D_i-D_j are excluded.
 
@@ -118,19 +120,19 @@ class ComputeMultimerGoBias(Processor):
         distances in nm larger than this are ignored
     go_eps: float
         epsilon of intra-molecular contacts in kJ/mol
-    go_eps_inter: float
+    go_eps_inter_homo: float
         epsilon of contacts between molecules with the same sequence
-    go_eps_hetero: float
+    go_eps_inter_hetero: float
         epsilon of contacts between molecules with different sequences
     res_dist: int
         residues closer than res_dist along the residue graph are ignored
-    nonbond_params: dict[frozenset(str), tuple(float, float)]
-        sigma and epsilon of the force field per pair of atomtypes, see
-        :func:`read_nonbond_params`
+    go_ff: str or pathlib.Path
+        force field itp file from which the backbone-backbone interactions
+        are read, see :func:`read_nonbond_params`
     go_anchor_bead: str
         name of the backbone bead on which the virtual sites are placed
-    shell_width: float
-        width in nm of the shells of an inter contact, see
+    inter_tolerance: float
+        tolerance in nm for pooling an inter contact, see
         :meth:`select_inter_contacts`
     intersection: bool
         if True, an intra contact is only used if it is found in every copy,
@@ -141,28 +143,35 @@ class ComputeMultimerGoBias(Processor):
                  cutoff_short,
                  cutoff_long,
                  go_eps,
-                 go_eps_inter,
-                 go_eps_hetero,
+                 go_eps_inter_homo,
+                 go_eps_inter_hetero,
                  res_dist,
-                 nonbond_params,
+                 go_ff,
                  go_anchor_bead='BB',
-                 shell_width=0.05,
+                 inter_tolerance=0.05,
                  intersection=False):
+        if inter_tolerance < 0:
+            raise ValueError(f"The tolerance for pooling inter-molecular Go contacts must not be "
+                             f"negative, not {inter_tolerance}.")
         self.cutoff_short = cutoff_short
         self.cutoff_long = cutoff_long
         self.go_eps = go_eps
-        self.go_eps_inter = go_eps_inter
-        self.go_eps_hetero = go_eps_hetero
+        self.go_eps_inter_homo = go_eps_inter_homo
+        self.go_eps_inter_hetero = go_eps_inter_hetero
         self.res_dist = res_dist
-        self.nonbond_params = nonbond_params
+        self.nonbond_params = read_nonbond_params(go_ff)
         self.backbone = go_anchor_bead
-        self.shell_width = shell_width
+        self.inter_tolerance = inter_tolerance
         self.intersection = intersection
         self.conversion_factor = 2**(1/6)
         # don't modify
         self.system = None
         self.backbone_atoms = {}
         self.sequences = {}
+        self.copies = Counter()
+        self.intra = {}
+        self.inter = {}
+        self.moltypes_done = set()
 
     def contact_selector(self, system):
         """
@@ -233,11 +242,11 @@ class ComputeMultimerGoBias(Processor):
     def select_inter_contacts(self, inter):
         """
         Select the inter contacts and the distances that define their sigma.
-        The occurrences of a contact within `shell_width` of its shortest
+        The occurrences of a contact within `inter_tolerance` of its shortest
         distance are its anchors. Its shells are the pairs of molecules of
         the same moltypes that have any inter contact and whose distance,
         measured between the centres of their backbone beads, is within
-        `shell_width` of that of the pair of an anchor. The sigma of a
+        `inter_tolerance` of that of the pair of an anchor. The sigma of a
         contact uses all its occurrences in its shells. With `intersection`,
         a contact is only used if it is found in every pair of molecules of
         its shells. Contacts between two charged backbone beads are not used,
@@ -266,9 +275,9 @@ class ComputeMultimerGoBias(Processor):
         for ends, found in inter.items():
             shortest = min(dist for _, dist in found)
             # distances between the molecules of the anchors
-            anchors = {separation[mols] for mols, dist in found if dist <= shortest + self.shell_width}
+            anchors = {separation[mols] for mols, dist in found if dist <= shortest + self.inter_tolerance}
             shells = {mols for mols in moltype_pairs[(ends[0][0], ends[1][0])]
-                      if any(abs(separation[mols] - anchor) <= self.shell_width for anchor in anchors)}
+                      if any(abs(separation[mols] - anchor) <= self.inter_tolerance for anchor in anchors)}
             if self.intersection and not shells <= {mols for mols, _ in found}:
                 continue
             atoms = [f"{moltype}_{resid}" for moltype, resid in ends]
@@ -277,7 +286,7 @@ class ComputeMultimerGoBias(Processor):
                                "molecules, whose Coulomb interaction cannot be excluded as in a merged "
                                "Go model; this Go bond is not created.", *atoms, type='go-charged-contact')
                 continue
-            if max(anchors) - min(anchors) > self.shell_width:
+            if max(anchors) - min(anchors) > self.inter_tolerance:
                 LOGGER.warning("The Go contact {} - {} is about equally short between pairs of molecules "
                                "{:.3f} to {:.3f} nm apart, so it could not be assigned to a unique "
                                "interface; it is pooled over the pairs of molecules at all of these "
@@ -327,7 +336,7 @@ class ComputeMultimerGoBias(Processor):
             nonbond_params.append(NonbondParam(
                 atoms=atoms,
                 sigma=dist / self.conversion_factor,
-                epsilon=self.go_eps_inter if homo else self.go_eps_hetero,
+                epsilon=self.go_eps_inter_homo if homo else self.go_eps_inter_hetero,
                 meta={"comment": [f"go bond inter {kind} {dist}"]}))
             nonbond_params.append(NonbondParam(
                 atoms=tuple(f"{moltype}_{resid}_D" for moltype, resid in ends),
@@ -431,6 +440,30 @@ class ComputeMultimerGoBias(Processor):
             sites[resid] = new_node_id
         return sites
 
+    def run_molecule(self, molecule):
+        """
+        Add the sites and exclusions of the pooled contacts of its moltype to
+        `molecule`. Requires the contacts pooled by :meth:`run_system`.
+        """
+        molecule.citations.add('M3_GO_OLIGOMERS')
+        moltype = molecule.meta['moltype']
+        intra_pairs = self.intra.get(moltype, {})
+        inter_pairs = [ends for ends in self.inter if moltype in (ends[0][0], ends[1][0])]
+        if not intra_pairs and not inter_pairs:
+            return molecule
+        sites = self.add_go_sites(molecule, intra_pairs, inter_pairs,
+                                  new_atomtypes=moltype not in self.moltypes_done)
+        if moltype not in self.moltypes_done:
+            self.moltypes_done.add(moltype)
+            kinds = Counter('homo' if self.sequences[end_a[0]] == self.sequences[end_b[0]]
+                            else 'hetero' for end_a, end_b in inter_pairs)
+            LOGGER.info("{}: {} {}, {} intra-, {} homo-inter- and {} hetero-inter-molecular "
+                        "Go contacts; added {} B, {} C and {} D sites per copy.",
+                        moltype, self.copies[moltype], 'copy' if self.copies[moltype] == 1 else 'copies',
+                        len(intra_pairs), kinds['homo'], kinds['hetero'],
+                        *(len(sites[site]) for site in 'BCD'))
+        return molecule
+
     def run_system(self, system):
         """
         Process `system`.
@@ -449,35 +482,17 @@ class ComputeMultimerGoBias(Processor):
         self.sequences = {molecule.meta['moltype']: [atom['resname'] for atom in molecule.nodes.values()
                                                      if atom.get('atomname') == self.backbone]
                           for molecule in system.molecules}
-        copies = Counter(molecule.meta['moltype'] for molecule in system.molecules)
+        self.copies = Counter(molecule.meta['moltype'] for molecule in system.molecules)
         intra, inter = self.pool_contacts(self.contact_selector(system))
         if self.intersection:
             # an intra contact has one distance per copy in which it is found
-            intra = {moltype: {pair: dists for pair, dists in pairs.items() if len(dists) == copies[moltype]}
+            intra = {moltype: {pair: dists for pair, dists in pairs.items() if len(dists) == self.copies[moltype]}
                      for moltype, pairs in intra.items()}
-        inter = self.select_inter_contacts(inter)
-        self.compute_go_interaction(intra, inter)
-
-        moltypes_done = set()
-        for molecule in system.molecules:
-            molecule.citations.add('M3_GO_OLIGOMERS')
-            moltype = molecule.meta['moltype']
-            intra_pairs = intra.get(moltype, {})
-            inter_pairs = [ends for ends in inter if moltype in (ends[0][0], ends[1][0])]
-            if not intra_pairs and not inter_pairs:
-                continue
-            sites = self.add_go_sites(molecule, intra_pairs, inter_pairs,
-                                      new_atomtypes=moltype not in moltypes_done)
-            if moltype in moltypes_done:
-                continue
-            moltypes_done.add(moltype)
-            kinds = Counter('homo' if self.sequences[end_a[0]] == self.sequences[end_b[0]]
-                            else 'hetero' for end_a, end_b in inter_pairs)
-            LOGGER.info("{}: {} {}, {} intra-, {} homo-inter- and {} hetero-inter-molecular "
-                        "Go contacts; added {} B, {} C and {} D sites per copy.",
-                        moltype, copies[moltype], 'copy' if copies[moltype] == 1 else 'copies',
-                        len(intra_pairs), kinds['homo'], kinds['hetero'],
-                        *(len(sites[site]) for site in 'BCD'))
+        self.intra = intra
+        self.inter = self.select_inter_contacts(inter)
+        self.compute_go_interaction(self.intra, self.inter)
+        self.moltypes_done = set()
+        super().run_system(system)
         return system
 
     @staticmethod

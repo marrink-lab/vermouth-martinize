@@ -23,7 +23,9 @@ from ..log_helpers import StyleAdapter, get_logger
 
 LOGGER = StyleAdapter(get_logger(__name__))
 
-# change in degrees of the reference angle of a copy above which we warn
+# change in degrees of the reference angle of a copy above which we warn; with
+# the Martini 3 scFix dihedrals (k = 75 kJ/mol, multiplicity 1), a copy at its
+# own angle then has an energy of 75 * (1 - cos 30°) = 10 kJ/mol (4 kT at 300 K)
 MAX_SHIFT = 30
 
 

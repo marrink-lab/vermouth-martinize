@@ -111,13 +111,13 @@ def compare_pdb(filename1, filename2):
 
 def compare_top(filename1, filename2):
     """
-    Asserts that two top files have the same lines, ignoring blank lines and
-    whitespace.
+    Asserts that two top files have the same lines, ignoring comments, blank
+    lines and whitespace.
     """
     lines = []
     for filename in (filename1, filename2):
         with open(filename, encoding='utf-8') as top:
-            lines.append([line.split() for line in top if line.strip()])
+            lines.append([words for words in (line.split(';')[0].split() for line in top) if words])
     assert lines[0] == lines[1]
 
 
@@ -292,7 +292,8 @@ def test_integration_protein(tmp_path, monkeypatch, tier, protein):
     [],
     ['-elastic'],
     ['-go'],
-    ['-go', '-go-multimer', '-go-ff',
+    # -go-multimer implies -go
+    ['-go-multimer', '-go-ff',
      str(INTEGRATION_DATA/'tier-1'/'1BRS_GO_multimer'/'martini_v3.0.0_backbone.itp')],
 ))
 def test_interleaved_molecules(tmp_path, options):
