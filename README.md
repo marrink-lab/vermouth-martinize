@@ -89,6 +89,29 @@ The documentation of the vermouth python library will come soon.
 More complete documentation, including API documentation can be found at
 https://vermouth-martinize.readthedocs.io/
 
+## Helpers for testing downstream projects
+
+Downstream test suites can compare ITP files using the same assertions as the
+Vermouth integration tests. With `pytest` installed, import the comparison helper
+from the installed package (no Vermouth source checkout is required):
+
+```python
+from vermouth.testing import compare_itp
+
+compare_itp("reference.itp", "actual.itp")
+```
+
+`vermouth.testing.assert_equal_blocks` provides the corresponding block-level
+comparison helper.
+For pytest's detailed assertion diagnostics, register the helper module in your
+`conftest.py` before importing the functions:
+
+```python
+import pytest
+
+pytest.register_assert_rewrite("vermouth.testing")
+```
+
 ## License
 
 Martinize2 and vermouth are distributed under the Apache 2.0 license.
